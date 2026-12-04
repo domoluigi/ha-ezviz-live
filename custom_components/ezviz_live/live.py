@@ -24,7 +24,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from aiohttp import web
-from pyezvizapi.stream import (
+from pyezvizapi.streaming.cloud.protocol import (
     decrypt_hikvision_ps_video,
     detect_hikvision_ps_video_nalu_header_size,
     mpeg_ps_decryptable_prefix_length,

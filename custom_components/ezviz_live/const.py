@@ -8,6 +8,11 @@ from typing import Final
 DOMAIN: Final = "ezviz_live"
 
 CONF_TOKEN: Final = "token"
+# Installation identity of the push login; unique to this integration so it
+# does not share the push channel with the core ``ezviz`` integration.
+CONF_FEATURE_CODE: Final = "feature_code"
+# Value of token["push_profile"] for logins that can receive push messages.
+PUSH_PROFILE: Final = "android-channel99"
 CONF_REGION: Final = "region"
 CONF_MAX_LIVE_SECONDS: Final = "max_live_seconds"
 

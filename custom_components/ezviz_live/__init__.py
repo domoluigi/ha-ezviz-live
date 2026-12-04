@@ -6,6 +6,7 @@ Complements the core ``ezviz`` integration for devices without local RTSP
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 import logging
 from typing import Any
@@ -26,12 +27,14 @@ from homeassistant.helpers.event import async_track_time_interval
 from .api import EzvizApi, EzvizDevice
 from .const import (
     API_TIMEOUT_SECONDS,
+    CONF_FEATURE_CODE,
     CONF_MAX_LIVE_SECONDS,
     CONF_REGION,
     CONF_TOKEN,
     DEFAULT_MAX_LIVE_SECONDS,
     DEFAULT_REGION,
     MQTT_WATCHDOG_INTERVAL,
+    PUSH_PROFILE,
 )
 from .coordinator import EzvizEventCoordinator
 from .live import LiveManager, get_live_manager
@@ -66,15 +69,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: EzvizLiveConfigEntry) ->
             entry, data={**entry.data, CONF_TOKEN: new_token}
         )
 
-    def _on_token_change(new_token: dict[str, Any]) -> None:
-        hass.loop.call_soon_threadsafe(_save_token, new_token)
+    async def _async_save_token(new_token: dict[str, Any]) -> None:
+        _save_token(new_token)
 
-    client = EzvizClient(
-        token=token, url=token.get("api_url") or region, timeout=API_TIMEOUT_SECONDS
-    )
-    api = EzvizApi(client, on_token_change=_on_token_change)
+    def _on_token_change(new_token: dict[str, Any]) -> None:
+        # Called from worker threads. The push registration requires the token
+        # to be stored before the call returns.
+        asyncio.run_coroutine_threadsafe(_async_save_token(new_token), hass.loop).result(10)
 
     try:
+        client = EzvizClient(
+            token=token,
+            url=token.get("api_url") or region,
+            timeout=API_TIMEOUT_SECONDS,
+            on_token_updated=_on_token_change,
+            feature_code=entry.data.get(CONF_FEATURE_CODE),
+        )
+        api = EzvizApi(client, on_token_change=_on_token_change)
         fresh = await hass.async_add_executor_job(api.login)
         devices = await hass.async_add_executor_job(api.load_devices)
     except (EzvizAuthTokenExpired, EzvizAuthVerificationCode) as err:
@@ -84,7 +95,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EzvizLiveConfigEntry) ->
     if fresh != token:
         _save_token(fresh)
 
-    coordinator = EzvizEventCoordinator(hass, api, devices)
+    coordinator = EzvizEventCoordinator(hass, entry, api, devices)
     await coordinator.async_config_entry_first_refresh()
 
     live = get_live_manager(hass)
@@ -94,18 +105,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: EzvizLiveConfigEntry) ->
 
     entry.runtime_data = EzvizLiveData(api=api, devices=devices, coordinator=coordinator, live=live)
 
-    await _async_start_mqtt(hass, entry)
+    if fresh.get("push_profile") == PUSH_PROFILE:
+        await _async_start_mqtt(hass, entry)
 
-    async def _watchdog(_now: Any) -> None:
-        mqtt = entry.runtime_data.mqtt
-        client_obj = getattr(mqtt, "mqtt_client", None)
-        if client_obj is None or not client_obj.is_connected():
-            _LOGGER.info("EZVIZ push disconnected, reconnecting")
-            await _async_stop_mqtt(hass, entry)
-            await _async_start_mqtt(hass, entry)
+        async def _watchdog(_now: Any) -> None:
+            # The library reconnects by itself; only a dead worker needs us.
+            mqtt = entry.runtime_data.mqtt
+            if mqtt is None or not mqtt.get_push_diagnostics()["worker_alive"]:
+                _LOGGER.info("EZVIZ push stopped, restarting")
+                await _async_stop_mqtt(hass, entry)
+                await _async_start_mqtt(hass, entry)
 
-    entry.async_on_unload(async_track_time_interval(hass, _watchdog, MQTT_WATCHDOG_INTERVAL))
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+        entry.async_on_unload(async_track_time_interval(hass, _watchdog, MQTT_WATCHDOG_INTERVAL))
+    else:
+        # A login made before pyezvizapi 2 cannot receive push: ask for the
+        # password once. Live view and polling keep working meanwhile.
+        _LOGGER.warning("EZVIZ push needs a new login; polling until then")
+        entry.async_start_reauth(hass)
+
+    options = dict(entry.options)
+
+    async def _options_updated(hass: HomeAssistant, entry: EzvizLiveConfigEntry) -> None:
+        # Token saves update the entry too and must not reload it.
+        if dict(entry.options) != options:
+            await hass.config_entries.async_reload(entry.entry_id)
+
+    entry.async_on_unload(entry.add_update_listener(_options_updated))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
@@ -125,7 +150,7 @@ async def _async_start_mqtt(hass: HomeAssistant, entry: EzvizLiveConfigEntry) ->
 
     try:
         data.mqtt = await hass.async_add_executor_job(_connect)
-    except (PyEzvizError, OSError) as err:
+    except (PyEzvizError, OSError, RuntimeError) as err:
         data.mqtt = None
         _LOGGER.warning(
             "EZVIZ push not available (%s); falling back to polling every %s",
@@ -140,12 +165,8 @@ async def _async_stop_mqtt(hass: HomeAssistant, entry: EzvizLiveConfigEntry) -> 
     if mqtt is not None:
         try:
             await hass.async_add_executor_job(mqtt.stop)
-        except (PyEzvizError, OSError) as err:
+        except (PyEzvizError, OSError, TimeoutError) as err:
             _LOGGER.debug("Error stopping EZVIZ push: %s", err)
-
-
-async def _async_options_updated(hass: HomeAssistant, entry: EzvizLiveConfigEntry) -> None:
-    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: EzvizLiveConfigEntry) -> bool:

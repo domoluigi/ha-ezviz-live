@@ -8,7 +8,7 @@ Integrazione di supporto a quella ufficiale **EZVIZ** per i dispositivi **senza 
 
 Non sostituisce né modifica l'integrazione ufficiale `ezviz`: le due convivono.
 
-> Integrazione non ufficiale, non affiliata a EZVIZ. Provata su uno spioncino **CP4** (firmware V5.3.3) con Home Assistant 2026.10. Usa la libreria [pyezvizapi](https://github.com/RenierM26/pyEzvizApi) 1.0.5.0, la stessa dell'integrazione ufficiale.
+> Integrazione non ufficiale, non affiliata a EZVIZ. Provata su uno spioncino **CP4** (firmware V5.3.3) con Home Assistant 2026.12. Usa la libreria [pyezvizapi](https://github.com/RenierM26/pyEzvizApi) 2.6.0, la stessa dell'integrazione ufficiale.
 
 ## Installazione
 
@@ -18,7 +18,7 @@ Non sostituisce né modifica l'integrazione ufficiale `ezviz`: le due convivono.
 
 Poi *Impostazioni → Dispositivi e servizi → Aggiungi integrazione → EZVIZ Live*: email e password dell'account dell'app EZVIZ (ed eventuale codice di verifica). **La password non viene salvata**: si conserva solo il token di sessione; se scade, Home Assistant chiede di accedere di nuovo.
 
-Richiede Home Assistant **2026.10** o successivo.
+Richiede Home Assistant **2026.12** o successivo. Chi aggiorna dalla 0.1.x deve **accedere di nuovo** (Home Assistant lo chiede da sé) per riattivare le notifiche push; nel frattempo gli eventi arrivano col polling.
 
 ## Entità (per ogni dispositivo con video)
 

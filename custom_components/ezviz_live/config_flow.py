@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import logging
+import secrets
 from typing import Any
 
 from pyezvizapi.client import EzvizClient
@@ -29,6 +30,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_FEATURE_CODE,
     CONF_MAX_LIVE_SECONDS,
     CONF_REGION,
     CONF_TOKEN,
@@ -53,6 +55,7 @@ class EzvizLiveConfigFlow(ConfigFlow, domain=DOMAIN):
         self._email: str | None = None
         self._region: str = DEFAULT_REGION
         self._client: EzvizClient | None = None
+        self._feature_code: str | None = None
 
     @staticmethod
     @callback
@@ -101,11 +104,14 @@ class EzvizLiveConfigFlow(ConfigFlow, domain=DOMAIN):
         self, password: str | None, mfa_code: int | None, errors: dict[str, str]
     ) -> ConfigFlowResult:
         if password is not None:
-            self._client = EzvizClient(self._email, password, self._region)
+            self._feature_code = self._feature_code or secrets.token_hex(16)
+            self._client = EzvizClient(
+                self._email, password, self._region, feature_code=self._feature_code
+            )
         assert self._client is not None
         client = self._client
         try:
-            await self.hass.async_add_executor_job(client.login, mfa_code)
+            await self.hass.async_add_executor_job(client.enable_channel99, mfa_code)
         except EzvizAuthVerificationCode:
             return await self.async_step_mfa()
         except EzvizAuthTokenExpired:
@@ -140,7 +146,11 @@ class EzvizLiveConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _async_finish(self, token: dict[str, Any]) -> ConfigFlowResult:
         assert self._email is not None
         await self.async_set_unique_id(self._email.lower())
-        data = {CONF_TOKEN: token, CONF_REGION: self._region}
+        data = {
+            CONF_TOKEN: token,
+            CONF_REGION: self._region,
+            CONF_FEATURE_CODE: self._feature_code,
+        }
         if self.source == SOURCE_REAUTH:
             self._abort_if_unique_id_mismatch(reason="wrong_account")
             return self.async_update_reload_and_abort(self._get_reauth_entry(), data=data)
@@ -149,6 +159,7 @@ class EzvizLiveConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
         self._region = entry_data.get(CONF_REGION, DEFAULT_REGION)
+        self._feature_code = entry_data.get(CONF_FEATURE_CODE)
         return await self.async_step_user()
 
 

@@ -9,8 +9,8 @@ import threading
 from typing import Any
 
 from pyezvizapi.client import EzvizClient
-from pyezvizapi.cloud_stream import open_cloud_stream
-from pyezvizapi.stream import VtmStreamClient
+from pyezvizapi.streaming.cloud.bootstrap import open_cloud_stream
+from pyezvizapi.streaming.cloud.protocol import VtmStreamClient
 from pyezvizapi.utils import decrypt_image
 
 _LOGGER = logging.getLogger(__name__)
@@ -134,7 +134,7 @@ class EzvizApi:
     def get_mqtt_client(self, callback: Callable[[dict[str, Any]], None]) -> Any:
         """Return the pyezvizapi MQTT push client bound to this session."""
         with self._lock:
-            self.client.mqtt_client = None
+            self.client.mqtt_client = None  # a stopped client is never reused
             return self.client.get_mqtt_client(on_message_callback=callback)
 
     def close(self) -> None:

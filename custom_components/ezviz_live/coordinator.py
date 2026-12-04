@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from pyezvizapi.exceptions import EzvizAuthTokenExpired, EzvizAuthVerificationCode, PyEzvizError
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -71,10 +72,17 @@ def _parse_time(message: dict[str, Any]) -> datetime:
 class EzvizEventCoordinator(DataUpdateCoordinator[dict[str, AlarmEvent]]):
     """Keep the latest alarm event per device and announce new ones."""
 
-    def __init__(self, hass: HomeAssistant, api: EzvizApi, devices: dict[str, EzvizDevice]) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        api: EzvizApi,
+        devices: dict[str, EzvizDevice],
+    ) -> None:
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=entry,
             name=DOMAIN,
             update_interval=MESSAGE_POLL_INTERVAL,
             always_update=False,
@@ -91,7 +99,7 @@ class EzvizEventCoordinator(DataUpdateCoordinator[dict[str, AlarmEvent]]):
     def handle_push(self, message: dict[str, Any]) -> None:
         """Called on the event loop for each MQTT push message."""
         ext = message.get("ext") if isinstance(message.get("ext"), dict) else {}
-        serial = ext.get("device_serial")
+        serial = ext.get("device_serial") or ext.get("deviceSerial")
         if serial not in self.devices:
             return
         self.push_messages += 1
