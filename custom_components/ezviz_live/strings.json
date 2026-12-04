@@ -24,7 +24,10 @@
     "error": {
       "invalid_auth": "Invalid email or password.",
       "cannot_connect": "Cannot reach the EZVIZ cloud.",
-      "invalid_mfa": "The code must contain digits only."
+      "invalid_mfa": "The code must contain digits only.",
+      "mfa_rejected": "EZVIZ rejected the code. Use the one from the latest email.",
+      "mfa_expired": "The code has expired: close this window and sign in again to get a new one.",
+      "mfa_app": "EZVIZ cannot send a code: complete the verification in the EZVIZ app and retry."
     },
     "abort": {
       "already_configured": "This account is already configured.",

@@ -24,7 +24,10 @@
     "error": {
       "invalid_auth": "Email o password non validi.",
       "cannot_connect": "Il cloud EZVIZ non risponde.",
-      "invalid_mfa": "Il codice deve contenere solo cifre."
+      "invalid_mfa": "Il codice deve contenere solo cifre.",
+      "mfa_rejected": "EZVIZ ha rifiutato il codice. Usa quello dell'ultima email ricevuta.",
+      "mfa_expired": "Il codice è scaduto: chiudi la finestra e ripeti l'accesso per riceverne uno nuovo.",
+      "mfa_app": "EZVIZ non può inviare il codice: completa la verifica nell'app EZVIZ e riprova."
     },
     "abort": {
       "already_configured": "Questo account è già configurato.",

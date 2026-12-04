@@ -123,15 +123,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: EzvizLiveConfigEntry) ->
         _LOGGER.warning("EZVIZ push needs a new login; polling until then")
         entry.async_start_reauth(hass)
 
-    options = dict(entry.options)
-
-    async def _options_updated(hass: HomeAssistant, entry: EzvizLiveConfigEntry) -> None:
-        # Token saves update the entry too and must not reload it.
-        if dict(entry.options) != options:
-            await hass.config_entries.async_reload(entry.entry_id)
-
-    entry.async_on_unload(entry.add_update_listener(_options_updated))
-
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 

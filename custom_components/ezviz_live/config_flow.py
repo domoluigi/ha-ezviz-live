@@ -24,6 +24,7 @@ from homeassistant.config_entries import (
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
+    OptionsFlowWithReload,
 )
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import callback
@@ -93,7 +94,11 @@ class EzvizLiveConfigFlow(ConfigFlow, domain=DOMAIN):
             if not code.isdigit():
                 errors["base"] = "invalid_mfa"
             else:
-                return await self._async_login(None, int(code), errors)
+                # kept as text: a code may start with zero
+                return await self._async_login(None, code, errors)
+        return self._show_mfa(errors)
+
+    def _show_mfa(self, errors: dict[str, str]) -> ConfigFlowResult:
         return self.async_show_form(
             step_id="mfa",
             data_schema=vol.Schema({vol.Required(CONF_MFA_CODE): str}),
@@ -101,7 +106,7 @@ class EzvizLiveConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def _async_login(
-        self, password: str | None, mfa_code: int | None, errors: dict[str, str]
+        self, password: str | None, mfa_code: str | None, errors: dict[str, str]
     ) -> ConfigFlowResult:
         if password is not None:
             self._feature_code = self._feature_code or secrets.token_hex(16)
@@ -112,12 +117,23 @@ class EzvizLiveConfigFlow(ConfigFlow, domain=DOMAIN):
         client = self._client
         try:
             await self.hass.async_add_executor_job(client.enable_channel99, mfa_code)
-        except EzvizAuthVerificationCode:
-            return await self.async_step_mfa()
+        except EzvizAuthVerificationCode as err:
+            _LOGGER.warning(
+                "EZVIZ asks for verification (reason %s, cloud code %s, code sent %s, after a code %s)",
+                err.reason, err.code, err.code_sent, mfa_code is not None,
+            )
+            if mfa_code is not None:
+                errors["base"] = "mfa_expired" if err.reason == "verification_expired" else "mfa_rejected"
+            elif err.reason.startswith(("verification_phone", "verification_contact", "security_")):
+                errors["base"] = "mfa_app"
+            return self._show_mfa(errors)
         except EzvizAuthTokenExpired:
             errors["base"] = "invalid_auth"
         except PyEzvizError as err:
-            _LOGGER.debug("EZVIZ login failed: %s", err)
+            _LOGGER.warning(
+                "EZVIZ login failed: %s (reason %s, cloud code %s)",
+                type(err).__name__, getattr(err, "reason", None), getattr(err, "code", None),
+            )
             errors["base"] = "invalid_auth" if "password" in str(err).lower() else "cannot_connect"
         except OSError:
             errors["base"] = "cannot_connect"
@@ -127,8 +143,6 @@ class EzvizLiveConfigFlow(ConfigFlow, domain=DOMAIN):
             self._client = None
             return await self._async_finish(token)
 
-        if errors.get("base") == "invalid_mfa":
-            return self.async_show_form(step_id="mfa", errors=errors)
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
@@ -163,7 +177,7 @@ class EzvizLiveConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_user()
 
 
-class EzvizLiveOptionsFlow(OptionsFlow):
+class EzvizLiveOptionsFlow(OptionsFlowWithReload):
     """Live view limits."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
